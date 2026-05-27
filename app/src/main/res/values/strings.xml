@@ -1,0 +1,40 @@
+<resources>
+    <string name="app_name">Строительный замерщик</string>
+
+    <!-- Главный экран -->
+    <string name="projects_title">Мои проекты</string>
+    <string name="add_project">Добавить проект</string>
+    <string name="project_name_hint">Название проекта</string>
+    <string name="no_projects">Нет проектов</string>
+    <string name="rooms_count">Помещений: %d</string>
+    <string name="cancel">Отмена</string>
+    <string name="create">Создать</string>
+    <string name="delete">Удалить</string>
+    <string name="confirm_delete">Вы уверены, что хотите удалить?</string>
+
+    <!-- Экран помещений -->
+    <string name="rooms_title">Помещения</string>
+    <string name="add_room">Добавить помещение</string>
+    <string name="room_name_hint">Название помещения</string>
+    <string name="no_rooms">Нет помещений</string>
+
+    <!-- Экран замеров -->
+    <string name="measurements_title">%1$s - %2$s</string>
+    <string name="add_measurement">Добавить замер</string>
+    <string name="material_hint">Материал</string>
+    <string name="area_hint">Площадь (м²)</string>
+    <string name="total_area">Итоговая площадь: %s м²</string>
+    <string name="no_measurements">Нет замеров</string>
+    <string name="measurement_format">%1$s: %2$s м²</string>
+    <string name="delete_measurement">Удалить замер</string>
+    <string name="delete_measurement_confirm">Удалить замер "%s"?</string>
+
+    <!-- Категории -->
+    <string name="category_floor">Пол</string>
+    <string name="category_ceiling">Потолок</string>
+    <string name="category_walls">Стены</string>
+    <string name="category_windows">Окна</string>
+    <string name="category_doors">Двери</string>
+    <string name="category_cable">Кабель</string>
+    <string name="category_channel">Канал</string>
+</resources>

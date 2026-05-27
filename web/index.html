@@ -1,0 +1,200 @@
+<!DOCTYPE html>
+<html lang="ru">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>Строительный замерщик - КС-2</title>
+    <link rel="stylesheet" href="styles.css">
+</head>
+<body>
+    <!-- СТРАНИЦА 1: ПРОЕКТЫ -->
+    <div id="pageProjects" class="page active">
+        <div class="page-header">
+            <h1>🏗️ Строительный замерщик</h1>
+            <p>Создайте или выберите проект для работы со сметой</p>
+        </div>
+        
+        <div class="page-content">
+            <div class="toolbar">
+                <button class="btn btn-primary" onclick="showCreateProjectDialog()">➕ Новый проект</button>
+            </div>
+            
+            <div id="projectsList" class="cards-grid">
+                <div class="loading-spinner">Загрузка проектов...</div>
+            </div>
+        </div>
+    </div>
+    
+    <!-- СТРАНИЦА 2: СМЕТА КС-2 -->
+    <div id="pageEstimate" class="page">
+        <div class="page-header estimate-header">
+            <button class="btn-back" onclick="goToProjects()">← Назад к проектам</button>
+            <div>
+                <h1 id="estimateProjectName">Смета КС-2</h1>
+                <p id="estimateProjectDetails"></p>
+            </div>
+        </div>
+        
+        <div class="page-content">
+            <div class="toolbar">
+                <button class="btn btn-primary" onclick="showAddItemDialog()">➕ Добавить позицию</button>
+                <button class="btn btn-secondary" onclick="showImportDialog()">📥 Импорт из Excel</button>
+                <button class="btn btn-secondary" onclick="exportToExcel()">📎 Экспорт в Excel</button>
+                <div class="toolbar-stats">
+                    <span>📋 <span id="totalItemsCount">0</span> позиций</span>
+                    <span class="total-sum">💰 <span id="totalSumCount">0</span> ₽</span>
+                </div>
+            </div>
+            
+            <div class="table-container">
+                <table class="ks2-table">
+                    <thead>
+                        <tr>
+                            <th>№</th>
+                            <th>Шифр</th>
+                            <th>Наименование работ</th>
+                            <th>Объем</th>
+                            <th>Ед.</th>
+                            <th>Коэф.</th>
+                            <th>Цена</th>
+                            <th>Сумма</th>
+                            <th></th>
+                        </tr>
+                    </thead>
+                    <tbody id="estimateTableBody">
+                        <tr><td colspan="9" class="empty-state">Нет позиций. Добавьте первую!</td></tr>
+                    </tbody>
+                    <tfoot id="estimateTableFooter" style="display: none;">
+                        <tr class="total-row">
+                            <td colspan="7" class="total-label">ИТОГО:</td>
+                            <td id="grandTotal" class="total-value">0 ₽</td>
+                            <td></td>
+                        </tr>
+                    </tfoot>
+                </table>
+            </div>
+        </div>
+    </div>
+    
+    <!-- Модалка: Новый проект -->
+    <div id="modalProject" class="modal">
+        <div class="modal-content">
+            <h3>➕ Новый проект</h3>
+            <div class="form-group">
+                <label>Название проекта *</label>
+                <input type="text" id="projectName" placeholder="Например: ЖК Солнечный">
+            </div>
+            <div class="form-group">
+                <label>Заказчик</label>
+                <input type="text" id="projectClient" placeholder="ООО СтройИнвест">
+            </div>
+            <div class="form-group">
+                <label>Объект</label>
+                <input type="text" id="projectAddress" placeholder="г. Москва, ул. Строителей">
+            </div>
+            <div class="form-group">
+                <label>Номер договора</label>
+                <input type="text" id="projectContract" placeholder="Д-2024-001">
+            </div>
+            <div class="modal-buttons">
+                <button class="btn btn-secondary" onclick="closeProjectModal()">Отмена</button>
+                <button class="btn btn-primary" onclick="createProject()">Создать</button>
+            </div>
+        </div>
+    </div>
+    
+    <!-- Модалка: Новая позиция -->
+    <div id="modalItem" class="modal">
+        <div class="modal-content" style="max-width: 650px;">
+            <h3>➕ Новая позиция</h3>
+            <div class="form-row">
+                <div class="form-group">
+                    <label>№ п/п</label>
+                    <input type="number" id="itemPosition" placeholder="Авто">
+                </div>
+                <div class="form-group">
+                    <label>Шифр</label>
+                    <input type="text" id="itemCode" placeholder="01-01-001">
+                </div>
+            </div>
+            <div class="form-group">
+                <label>Наименование работы *</label>
+                <input type="text" id="itemWorkName" placeholder="Например: Разработка грунта">
+            </div>
+            <div class="form-row">
+                <div class="form-group">
+                    <label>Объем</label>
+                    <input type="number" id="itemQuantity" value="1" step="0.01">
+                </div>
+                <div class="form-group">
+                    <label>Ед. изм.</label>
+                    <select id="itemUnit">
+                        <option>шт</option>
+                        <option>м³</option>
+                        <option>м²</option>
+                        <option>м</option>
+                        <option>т</option>
+                        <option>кг</option>
+                    </select>
+                </div>
+                <div class="form-group">
+                    <label>Коэф.</label>
+                    <input type="number" id="itemCoefficient" value="1" step="0.01">
+                </div>
+            </div>
+            <div class="form-row">
+                <div class="form-group">
+                    <label>Цена за ед.</label>
+                    <input type="number" id="itemUnitPrice" value="0" step="0.01">
+                </div>
+                <div class="form-group">
+                    <label>Сумма</label>
+                    <input type="text" id="itemTotalDisplay" readonly style="background:#f0f0f0">
+                </div>
+            </div>
+            <div class="modal-buttons">
+                <button class="btn btn-secondary" onclick="closeItemModal()">Отмена</button>
+                <button class="btn btn-primary" onclick="createItem()">Добавить</button>
+            </div>
+        </div>
+    </div>
+    
+    <!-- Модалка: Импорт -->
+    <div id="modalImport" class="modal">
+        <div class="modal-content" style="max-width: 700px;">
+            <h3>📥 Импорт из Excel</h3>
+            <div class="form-group">
+                <label>Файл Excel (.xlsx, .xls)</label>
+                <input type="file" id="excelFile" accept=".xlsx,.xls">
+            </div>
+            <button class="btn btn-primary" onclick="previewExcel()" style="margin-bottom: 16px;">👁️ Предпросмотр</button>
+            
+            <div id="previewContainer" style="display: none;">
+                <div id="previewTable"></div>
+                <button class="btn btn-primary" id="importBtn" onclick="importExcel()" disabled>✅ Импортировать</button>
+            </div>
+            
+            <div class="modal-buttons">
+                <button class="btn btn-secondary" onclick="closeImportModal()">Закрыть</button>
+            </div>
+        </div>
+    </div>
+    
+    <!-- Модалка: Редактирование -->
+    <div id="modalEdit" class="modal">
+        <div class="modal-content" style="max-width: 350px;">
+            <h3 id="editModalTitle">Редактировать</h3>
+            <div class="form-group">
+                <label id="editLabel">Значение</label>
+                <input type="text" id="editValue">
+            </div>
+            <div class="modal-buttons">
+                <button class="btn btn-secondary" onclick="closeEditModal()">Отмена</button>
+                <button class="btn btn-primary" onclick="saveEdit()">Сохранить</button>
+            </div>
+        </div>
+    </div>
+    
+    <script src="app.js"></script>
+</body>
+</html>
