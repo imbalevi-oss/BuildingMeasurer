@@ -2,6 +2,7 @@ package com.example.buildingmeasurer
 
 import android.content.Intent
 import android.os.Bundle
+import android.util.Log
 import android.view.View
 import android.widget.EditText
 import android.widget.Toast
@@ -10,7 +11,10 @@ import androidx.appcompat.app.AppCompatActivity
 import androidx.lifecycle.lifecycleScope
 import androidx.recyclerview.widget.LinearLayoutManager
 import com.example.buildingmeasurer.adapter.RoomAdapter
-import com.example.buildingmeasurer.data.DataRepository
+import com.example.buildingmeasurer.data.ApiClient
+import com.example.buildingmeasurer.data.ApiService
+import com.example.buildingmeasurer.data.CreateRoomRequest
+import com.example.buildingmeasurer.data.RoomDto
 import com.example.buildingmeasurer.databinding.ActivityRoomsBinding
 import kotlinx.coroutines.launch
 
@@ -18,21 +22,21 @@ class RoomsActivity : AppCompatActivity() {
 
     private lateinit var binding: ActivityRoomsBinding
     private lateinit var adapter: RoomAdapter
+    private lateinit var apiService: ApiService
     private var projectId: Int = -1
     private var projectName: String = ""
+    private var rooms = mutableListOf<RoomDto>()
 
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
         binding = ActivityRoomsBinding.inflate(layoutInflater)
         setContentView(binding.root)
 
+        apiService = ApiClient.apiService
         projectId = intent.getIntExtra("project_id", -1)
 
-        if (savedInstanceState != null) {
-            projectId = savedInstanceState.getInt("project_id", projectId)
-        }
-
         if (projectId == -1) {
+            Toast.makeText(this, "Ошибка: проект не найден", Toast.LENGTH_SHORT).show()
             finish()
             return
         }
@@ -48,13 +52,7 @@ class RoomsActivity : AppCompatActivity() {
         loadProjectDetails()
     }
 
-    override fun onSaveInstanceState(outState: Bundle) {
-        super.onSaveInstanceState(outState)
-        outState.putInt("project_id", projectId)
-    }
-
     private fun setupToolbar() {
-        binding.toolbar.title = projectName
         binding.toolbar.setNavigationOnClickListener {
             finish()
         }
@@ -62,11 +60,13 @@ class RoomsActivity : AppCompatActivity() {
 
     private fun setupRecyclerView() {
         adapter = RoomAdapter(
-            rooms = emptyList(),
-            onRoomClick = { roomId ->
-                val intent = Intent(this, MeasurementsActivity::class.java)
+            rooms = rooms,
+            onRoomClick = { roomId, roomName ->
+                // Переход к списку шифров для выбранного помещения
+                val intent = Intent(this, CodesActivity::class.java)
                 intent.putExtra("project_id", projectId)
                 intent.putExtra("room_id", roomId)
+                intent.putExtra("room_name", roomName)
                 startActivity(intent)
             },
             onRoomLongClick = { roomId ->
@@ -86,21 +86,37 @@ class RoomsActivity : AppCompatActivity() {
 
     private fun loadProjectDetails() {
         lifecycleScope.launch {
-            val result = DataRepository.loadProjects()
-            result.onSuccess { projects ->
-                val project = projects.find { it.id == projectId }
-                if (project != null) {
-                    projectName = project.name
-                    binding.toolbar.title = project.name
-                    adapter.updateRooms(project.rooms)
-                    updateEmptyState()
+            try {
+                Log.d("RoomsActivity", "Загрузка проекта ID: $projectId")
+                val response = apiService.getProject(projectId)
+                Log.d("RoomsActivity", "Response code: ${response.code()}")
+
+                if (response.isSuccessful && response.body()?.success == true) {
+                    val project = response.body()?.data
+                    if (project != null) {
+                        projectName = project.name
+                        binding.toolbar.title = projectName
+
+                        rooms.clear()
+                        val projectRooms = project.rooms
+                        if (projectRooms != null) {
+                            rooms.addAll(projectRooms)
+                        }
+                        Log.d("RoomsActivity", "Загружено помещений: ${rooms.size}")
+                        adapter.updateRooms(rooms)
+                        updateEmptyState()
+                    } else {
+                        Log.e("RoomsActivity", "Project is null")
+                        Toast.makeText(this@RoomsActivity, "Проект не найден", Toast.LENGTH_SHORT).show()
+                    }
+                } else {
+                    val errorMsg = response.body()?.message ?: "Ошибка загрузки"
+                    Log.e("RoomsActivity", "Ошибка: $errorMsg")
+                    Toast.makeText(this@RoomsActivity, "Ошибка: $errorMsg", Toast.LENGTH_SHORT).show()
                 }
-            }.onFailure { error ->
-                Toast.makeText(
-                    this@RoomsActivity,
-                    "Ошибка загрузки: ${error.message}",
-                    Toast.LENGTH_SHORT
-                ).show()
+            } catch (e: Exception) {
+                Log.e("RoomsActivity", "Исключение: ${e.message}", e)
+                Toast.makeText(this@RoomsActivity, "Ошибка: ${e.message}", Toast.LENGTH_LONG).show()
             }
         }
     }
@@ -113,59 +129,67 @@ class RoomsActivity : AppCompatActivity() {
         AlertDialog.Builder(this)
             .setTitle(R.string.add_room)
             .setView(dialogView)
-            .setPositiveButton(R.string.create) { dialog, _ ->
+            .setPositiveButton(R.string.create) { _, _ ->
                 val name = editText.text.toString().trim()
                 if (name.isNotEmpty()) {
-                    lifecycleScope.launch {
-                        val result = DataRepository.addRoom(projectId, name)
-                        result.onSuccess {
-                            loadProjectDetails()
-                            Toast.makeText(
-                                this@RoomsActivity,
-                                "Помещение добавлено",
-                                Toast.LENGTH_SHORT
-                            ).show()
-                        }.onFailure { error ->
-                            Toast.makeText(
-                                this@RoomsActivity,
-                                "Ошибка: ${error.message}",
-                                Toast.LENGTH_SHORT
-                            ).show()
-                        }
-                    }
+                    addRoom(name)
+                } else {
+                    Toast.makeText(this, "Введите название помещения", Toast.LENGTH_SHORT).show()
                 }
-                dialog.dismiss()
             }
-            .setNegativeButton(R.string.cancel) { dialog, _ ->
-                dialog.dismiss()
-            }
+            .setNegativeButton(R.string.cancel, null)
             .create()
             .show()
+    }
+
+    private fun addRoom(name: String) {
+        lifecycleScope.launch {
+            try {
+                Log.d("RoomsActivity", "Добавление помещения: name=$name, projectId=$projectId")
+                val response = apiService.addRoom(projectId, CreateRoomRequest(name))
+                Log.d("RoomsActivity", "Response code: ${response.code()}")
+
+                if (response.isSuccessful && response.body()?.success == true) {
+                    Toast.makeText(this@RoomsActivity, "Помещение добавлено", Toast.LENGTH_SHORT).show()
+                    loadProjectDetails()
+                } else {
+                    val errorMsg = response.body()?.message ?: "Ошибка добавления помещения"
+                    Log.e("RoomsActivity", "Ошибка: $errorMsg")
+                    Toast.makeText(this@RoomsActivity, errorMsg, Toast.LENGTH_SHORT).show()
+                }
+            } catch (e: Exception) {
+                Log.e("RoomsActivity", "Исключение: ${e.message}", e)
+                Toast.makeText(this@RoomsActivity, "Ошибка: ${e.message}", Toast.LENGTH_SHORT).show()
+            }
+        }
     }
 
     private fun showDeleteRoomDialog(roomId: Int) {
         AlertDialog.Builder(this)
             .setTitle(R.string.delete)
-            .setMessage("Удалить это помещение?")
-            .setPositiveButton(R.string.delete) { dialog, _ ->
-                // Удаление через API (нужно добавить endpoint на бэкенде)
-                // Пока просто обновляем список
-                Toast.makeText(
-                    this@RoomsActivity,
-                    "Функция удаления помещения будет добавлена позже",
-                    Toast.LENGTH_SHORT
-                ).show()
-                dialog.dismiss()
+            .setMessage("Удалить это помещение? Все замеры будут потеряны!")
+            .setPositiveButton(R.string.delete) { _, _ ->
+                lifecycleScope.launch {
+                    try {
+                        val response = apiService.deleteRoom(roomId)
+                        if (response.isSuccessful && response.body()?.success == true) {
+                            Toast.makeText(this@RoomsActivity, "Помещение удалено", Toast.LENGTH_SHORT).show()
+                            loadProjectDetails()
+                        } else {
+                            Toast.makeText(this@RoomsActivity, "Ошибка удаления", Toast.LENGTH_SHORT).show()
+                        }
+                    } catch (e: Exception) {
+                        Toast.makeText(this@RoomsActivity, "Ошибка: ${e.message}", Toast.LENGTH_SHORT).show()
+                    }
+                }
             }
-            .setNegativeButton(R.string.cancel) { dialog, _ ->
-                dialog.dismiss()
-            }
+            .setNegativeButton(R.string.cancel, null)
             .create()
             .show()
     }
 
     private fun updateEmptyState() {
-        if (adapter.itemCount == 0) {
+        if (rooms.isEmpty()) {
             binding.textEmptyRooms.visibility = View.VISIBLE
             binding.recyclerViewRooms.visibility = View.GONE
         } else {

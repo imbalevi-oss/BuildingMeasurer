@@ -6,7 +6,7 @@ const multer = require('multer');
 const XLSX = require('xlsx');
 const fs = require('fs');
 
-// Подключаем парсер
+// Подключаем универсальный парсер
 const { parseEstimate } = require('./estimate-parser');
 
 const app = express();
@@ -22,7 +22,7 @@ const upload = multer({ dest: 'uploads/' });
 const db = new sqlite3.Database('estimates.db');
 
 db.serialize(() => {
-  // Создаем таблицу проектов
+  // Таблица проектов
   db.run(`
     CREATE TABLE IF NOT EXISTS projects (
       id INTEGER PRIMARY KEY AUTOINCREMENT,
@@ -34,7 +34,31 @@ db.serialize(() => {
     )
   `);
 
-  // Создаем таблицу ks2_items
+  // Таблица помещений
+  db.run(`
+    CREATE TABLE IF NOT EXISTS rooms (
+      id INTEGER PRIMARY KEY AUTOINCREMENT,
+      project_id INTEGER NOT NULL,
+      name TEXT NOT NULL,
+      created_at DATETIME DEFAULT CURRENT_TIMESTAMP,
+      FOREIGN KEY (project_id) REFERENCES projects(id) ON DELETE CASCADE
+    )
+  `);
+
+  // Таблица замеров (по категориям)
+  db.run(`
+    CREATE TABLE IF NOT EXISTS measurements (
+      id INTEGER PRIMARY KEY AUTOINCREMENT,
+      room_id INTEGER NOT NULL,
+      category TEXT NOT NULL,
+      material TEXT NOT NULL,
+      area REAL NOT NULL,
+      created_at DATETIME DEFAULT CURRENT_TIMESTAMP,
+      FOREIGN KEY (room_id) REFERENCES rooms(id) ON DELETE CASCADE
+    )
+  `);
+
+  // Таблица позиций КС-2
   db.run(`
     CREATE TABLE IF NOT EXISTS ks2_items (
       id INTEGER PRIMARY KEY AUTOINCREMENT,
@@ -47,16 +71,23 @@ db.serialize(() => {
       coefficient REAL DEFAULT 1,
       unit_price REAL DEFAULT 0,
       total_price REAL DEFAULT 0,
+      category TEXT,
       created_at DATETIME DEFAULT CURRENT_TIMESTAMP,
       FOREIGN KEY (project_id) REFERENCES projects(id) ON DELETE CASCADE
     )
   `);
 
   // Создаем индексы
-  db.run(`CREATE INDEX IF NOT EXISTS idx_ks2_items_project_id ON ks2_items(project_id)`);
-  db.run(`CREATE INDEX IF NOT EXISTS idx_ks2_items_position ON ks2_items(project_id, position_number)`);
+  db.run(`CREATE INDEX IF NOT EXISTS idx_rooms_project ON rooms(project_id)`);
+  db.run(`CREATE INDEX IF NOT EXISTS idx_measurements_room ON measurements(room_id)`);
+  db.run(`CREATE INDEX IF NOT EXISTS idx_ks2_items_project ON ks2_items(project_id)`);
+  db.run(`CREATE INDEX IF NOT EXISTS idx_ks2_items_code ON ks2_items(code)`);
 
   console.log('✅ База данных инициализирована');
+  console.log('   - Таблица projects');
+  console.log('   - Таблица rooms');
+  console.log('   - Таблица measurements');
+  console.log('   - Таблица ks2_items');
 });
 
 // ============ Вспомогательные функции ============
@@ -76,7 +107,99 @@ app.get('/api/projects', (req, res) => {
       res.status(500).json({ success: false, message: err.message });
       return;
     }
-    res.json({ success: true, data: projects });
+    
+    const projectsWithData = [];
+    let completed = 0;
+    
+    if (projects.length === 0) {
+      res.json({ success: true, data: [] });
+      return;
+    }
+    
+    projects.forEach(project => {
+      db.all('SELECT * FROM rooms WHERE project_id = ? ORDER BY id', [project.id], (err, rooms) => {
+        if (err) {
+          res.status(500).json({ success: false, message: err.message });
+          return;
+        }
+        
+        let roomsCompleted = 0;
+        const roomsWithData = [];
+        
+        if (rooms.length === 0) {
+          projectsWithData.push({
+            id: project.id,
+            name: project.name,
+            client: project.client,
+            object_address: project.object_address,
+            contract_number: project.contract_number,
+            created_at: project.created_at,
+            rooms: []
+          });
+          completed++;
+          
+          if (completed === projects.length) {
+            res.json({ success: true, data: projectsWithData });
+          }
+          return;
+        }
+        
+        rooms.forEach(room => {
+          db.all('SELECT * FROM measurements WHERE room_id = ? ORDER BY category, id', [room.id], (err, measurements) => {
+            if (err) {
+              res.status(500).json({ success: false, message: err.message });
+              return;
+            }
+            
+            const measurementsByCategory = {
+              "Пол": [],
+              "Потолок": [],
+              "Стены": [],
+              "Окна": [],
+              "Двери": [],
+              "Кабель": [],
+              "Канал": []
+            };
+            
+            measurements.forEach(m => {
+              if (measurementsByCategory[m.category]) {
+                measurementsByCategory[m.category].push({
+                  id: m.id,
+                  material: m.material,
+                  area: m.area
+                });
+              }
+            });
+            
+            roomsWithData.push({
+              id: room.id,
+              name: room.name,
+              projectId: room.project_id,
+              measurements: measurementsByCategory
+            });
+            
+            roomsCompleted++;
+            
+            if (roomsCompleted === rooms.length) {
+              projectsWithData.push({
+                id: project.id,
+                name: project.name,
+                client: project.client,
+                object_address: project.object_address,
+                contract_number: project.contract_number,
+                created_at: project.created_at,
+                rooms: roomsWithData
+              });
+              completed++;
+              
+              if (completed === projects.length) {
+                res.json({ success: true, data: projectsWithData });
+              }
+            }
+          });
+        });
+      });
+    });
   });
 });
 
@@ -90,21 +213,83 @@ app.get('/api/projects/:id', (req, res) => {
       res.status(404).json({ success: false, message: 'Проект не найден' });
       return;
     }
-    res.json({ success: true, data: project });
+    
+    db.all('SELECT * FROM rooms WHERE project_id = ? ORDER BY id', [project.id], (err, rooms) => {
+      if (err) {
+        res.status(500).json({ success: false, message: err.message });
+        return;
+      }
+      
+      let roomsCompleted = 0;
+      const roomsWithData = [];
+      
+      if (rooms.length === 0) {
+        res.json({ success: true, data: { ...project, rooms: [] } });
+        return;
+      }
+      
+      rooms.forEach(room => {
+        db.all('SELECT * FROM measurements WHERE room_id = ? ORDER BY category, id', [room.id], (err, measurements) => {
+          if (err) {
+            res.status(500).json({ success: false, message: err.message });
+            return;
+          }
+          
+          const measurementsByCategory = {
+            "Пол": [],
+            "Потолок": [],
+            "Стены": [],
+            "Окна": [],
+            "Двери": [],
+            "Кабель": [],
+            "Канал": []
+          };
+          
+          measurements.forEach(m => {
+            if (measurementsByCategory[m.category]) {
+              measurementsByCategory[m.category].push({
+                id: m.id,
+                material: m.material,
+                area: m.area
+              });
+            }
+          });
+          
+          roomsWithData.push({
+            id: room.id,
+            name: room.name,
+            projectId: room.project_id,
+            measurements: measurementsByCategory
+          });
+          
+          roomsCompleted++;
+          
+          if (roomsCompleted === rooms.length) {
+            res.json({ success: true, data: { ...project, rooms: roomsWithData } });
+          }
+        });
+      });
+    });
   });
 });
 
 app.post('/api/projects', (req, res) => {
   const { name, client, object_address, contract_number } = req.body;
+  
+  if (!name || name.trim() === '') {
+    res.status(400).json({ success: false, message: 'Название проекта обязательно' });
+    return;
+  }
+  
   db.run(
     `INSERT INTO projects (name, client, object_address, contract_number) VALUES (?, ?, ?, ?)`,
-    [name, client || '', object_address || '', contract_number || ''],
+    [name.trim(), client || '', object_address || '', contract_number || ''],
     function(err) {
       if (err) {
         res.status(500).json({ success: false, message: err.message });
         return;
       }
-      res.status(201).json({ success: true, data: { id: this.lastID, name } });
+      res.status(201).json({ success: true, data: { id: this.lastID, name: name.trim() } });
     }
   );
 });
@@ -117,6 +302,115 @@ app.delete('/api/projects/:id', (req, res) => {
     }
     res.json({ success: true, message: 'Проект удален' });
   });
+});
+
+// ============ API Помещения ============
+
+app.post('/api/projects/:projectId/rooms', (req, res) => {
+  const { name } = req.body;
+  const projectId = req.params.projectId;
+  
+  if (!name || name.trim() === '') {
+    res.status(400).json({ success: false, message: 'Название помещения обязательно' });
+    return;
+  }
+  
+  db.run(
+    'INSERT INTO rooms (project_id, name) VALUES (?, ?)',
+    [projectId, name.trim()],
+    function(err) {
+      if (err) {
+        res.status(500).json({ success: false, message: err.message });
+        return;
+      }
+      
+      res.status(201).json({ 
+        success: true, 
+        data: { 
+          id: this.lastID, 
+          name: name.trim(), 
+          projectId: projectId,
+          measurements: {
+            "Пол": [],
+            "Потолок": [],
+            "Стены": [],
+            "Окна": [],
+            "Двери": [],
+            "Кабель": [],
+            "Канал": []
+          }
+        } 
+      });
+    }
+  );
+});
+
+app.delete('/api/rooms/:roomId', (req, res) => {
+  db.run('DELETE FROM rooms WHERE id = ?', [req.params.roomId], function(err) {
+    if (err) {
+      res.status(500).json({ success: false, message: err.message });
+      return;
+    }
+    res.json({ success: true, message: 'Помещение удалено' });
+  });
+});
+
+// ============ API Замеры ============
+
+app.post('/api/rooms/:roomId/measurements/:category', (req, res) => {
+  const { material, area } = req.body;
+  const roomId = req.params.roomId;
+  const category = req.params.category;
+  
+  const validCategories = ["Пол", "Потолок", "Стены", "Окна", "Двери", "Кабель", "Канал"];
+  if (!validCategories.includes(category)) {
+    res.status(400).json({ success: false, message: 'Некорректная категория' });
+    return;
+  }
+  
+  if (!material || material.trim() === '') {
+    res.status(400).json({ success: false, message: 'Материал обязателен' });
+    return;
+  }
+  
+  const areaNum = parseFloat(area);
+  if (isNaN(areaNum) || areaNum <= 0) {
+    res.status(400).json({ success: false, message: 'Введите корректную площадь' });
+    return;
+  }
+  
+  db.run(
+    'INSERT INTO measurements (room_id, category, material, area) VALUES (?, ?, ?, ?)',
+    [roomId, category, material.trim(), areaNum],
+    function(err) {
+      if (err) {
+        res.status(500).json({ success: false, message: err.message });
+        return;
+      }
+      
+      res.status(201).json({ 
+        success: true, 
+        data: { 
+          id: this.lastID, 
+          material: material.trim(), 
+          area: areaNum 
+        } 
+      });
+    }
+  );
+});
+
+app.delete('/api/rooms/:roomId/measurements/:category/:measurementId', (req, res) => {
+  db.run('DELETE FROM measurements WHERE id = ? AND room_id = ? AND category = ?', 
+    [req.params.measurementId, req.params.roomId, req.params.category], 
+    function(err) {
+      if (err) {
+        res.status(500).json({ success: false, message: err.message });
+        return;
+      }
+      res.json({ success: true, message: 'Замер удален' });
+    }
+  );
 });
 
 // ============ API КС-2 Позиции ============
@@ -155,26 +449,32 @@ app.get('/api/projects/:projectId/ks2', (req, res) => {
 app.post('/api/ks2-items', (req, res) => {
   const { 
     project_id, position_number, code, work_name, 
-    quantity, unit, coefficient, unit_price
+    quantity, unit, coefficient, unit_price, category
   } = req.body;
+  
+  if (!work_name || work_name.trim() === '') {
+    res.status(400).json({ success: false, message: 'Наименование работы обязательно' });
+    return;
+  }
   
   const total_price = calculateTotalPrice(quantity, coefficient, unit_price);
   
   db.run(
     `INSERT INTO ks2_items (
       project_id, position_number, code, work_name, 
-      quantity, unit, coefficient, unit_price, total_price
-    ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?)`,
+      quantity, unit, coefficient, unit_price, total_price, category
+    ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
     [
       project_id, 
       position_number || null, 
       code || '', 
-      work_name,
+      work_name.trim(),
       quantity || 0, 
       unit || 'шт', 
       coefficient || 1, 
       unit_price || 0, 
-      total_price
+      total_price,
+      category || null
     ],
     function(err) {
       if (err) {
@@ -188,6 +488,12 @@ app.post('/api/ks2-items', (req, res) => {
 
 app.put('/api/ks2-items/:id', (req, res) => {
   const { field, value } = req.body;
+  
+  const allowedFields = ['position_number', 'code', 'work_name', 'quantity', 'unit', 'coefficient', 'unit_price', 'category'];
+  if (!allowedFields.includes(field)) {
+    res.status(400).json({ success: false, message: 'Недопустимое поле для обновления' });
+    return;
+  }
   
   db.get('SELECT quantity, coefficient, unit_price FROM ks2_items WHERE id = ?', [req.params.id], (err, item) => {
     if (err || !item) {
@@ -210,13 +516,15 @@ app.put('/api/ks2-items/:id', (req, res) => {
       newUnitPrice = parseFloat(value) || 0;
       newValue = newUnitPrice;
     } else if (field === 'position_number') {
-      newValue = value;
+      newValue = value || null;
     } else if (field === 'code') {
-      newValue = String(value);
+      newValue = String(value || '');
     } else if (field === 'work_name') {
-      newValue = String(value);
+      newValue = String(value || '');
     } else if (field === 'unit') {
-      newValue = String(value);
+      newValue = String(value || 'шт');
+    } else if (field === 'category') {
+      newValue = String(value || '');
     }
     
     const newTotal = calculateTotalPrice(newQuantity, newCoefficient, newUnitPrice);
@@ -255,9 +563,8 @@ app.delete('/api/ks2-items/:id', (req, res) => {
   });
 });
 
-// ============ API Импорт из Excel (НОВЫЙ УНИВЕРСАЛЬНЫЙ) ============
+// ============ API Импорт из Excel ============
 
-// Предпросмотр файла
 app.post('/api/estimate/preview', upload.single('file'), (req, res) => {
   if (!req.file) {
     return res.status(400).json({ success: false, message: 'Файл не загружен' });
@@ -281,8 +588,7 @@ app.post('/api/estimate/preview', upload.single('file'), (req, res) => {
         summary: {
           totalItems: parseResult.positions.length,
           totalSum: parseResult.totalAmount
-        },
-        structure: parseResult.structure
+        }
       }
     });
     
@@ -294,7 +600,6 @@ app.post('/api/estimate/preview', upload.single('file'), (req, res) => {
   }
 });
 
-// Импорт файла
 app.post('/api/estimate/import', upload.single('file'), (req, res) => {
   if (!req.file) {
     return res.status(400).json({ success: false, message: 'Файл не загружен' });
@@ -321,7 +626,6 @@ app.post('/api/estimate/import', upload.single('file'), (req, res) => {
       return res.json({ success: false, message: 'Не найдено позиций в файле' });
     }
     
-    // Сохраняем в базу
     let imported = 0;
     const errors = [];
     
@@ -374,7 +678,8 @@ app.post('/api/estimate/import', upload.single('file'), (req, res) => {
   }
 });
 
-// Экспорт в Excel
+// ============ API Экспорт ============
+
 app.get('/api/projects/:projectId/export', (req, res) => {
   db.get('SELECT * FROM projects WHERE id = ?', [req.params.projectId], (err, project) => {
     db.all(
@@ -388,54 +693,68 @@ app.get('/api/projects/:projectId/export', (req, res) => {
         
         const excelData = [];
         
-        // Заголовки
+        excelData.push({ 'A': 'АКТ О ПРИЕМКЕ ВЫПОЛНЕННЫХ РАБОТ (КС-2)', 'B': '', 'C': '', 'D': '', 'E': '', 'F': '', 'G': '', 'H': '' });
+        excelData.push({ 'A': '', 'B': '', 'C': '', 'D': '', 'E': '', 'F': '', 'G': '', 'H': '' });
+        if (project) {
+          if (project.object_address) excelData.push({ 'A': `Объект: ${project.object_address}`, 'B': '', 'C': '', 'D': '', 'E': '', 'F': '', 'G': '', 'H': '' });
+          if (project.client) excelData.push({ 'A': `Заказчик: ${project.client}`, 'B': '', 'C': '', 'D': '', 'E': '', 'F': '', 'G': '', 'H': '' });
+          if (project.contract_number) excelData.push({ 'A': `Договор: ${project.contract_number}`, 'B': '', 'C': '', 'D': '', 'E': '', 'F': '', 'G': '', 'H': '' });
+        }
+        excelData.push({ 'A': '', 'B': '', 'C': '', 'D': '', 'E': '', 'F': '', 'G': '', 'H': '' });
+        
         excelData.push({
-          '№ п/п': '№ п/п',
-          'Шифр': 'Шифр',
-          'Наименование работ': 'Наименование работ',
-          'Кол-во': 'Кол-во',
-          'Ед.': 'Ед.',
-          'Коэф.': 'Коэф.',
-          'Цена': 'Цена, руб.',
-          'Сумма': 'Сумма, руб.'
+          'A': '№ п/п',
+          'B': 'Шифр',
+          'C': 'Наименование работ и затрат',
+          'D': 'Ед. изм.',
+          'E': 'Кол-во',
+          'F': 'Цена за ед.',
+          'G': 'Коэф.',
+          'H': 'Сумма, руб.'
         });
         
         let grandTotal = 0;
         let counter = 1;
         
-        items.forEach(item => {
-          grandTotal += item.total_price || 0;
+        for (const item of items) {
+          const total = item.total_price || 0;
+          grandTotal += total;
+          
           excelData.push({
-            '№ п/п': counter++,
-            'Шифр': item.code || '',
-            'Наименование работ': item.work_name,
-            'Кол-во': item.quantity,
-            'Ед.': item.unit,
-            'Коэф.': item.coefficient,
-            'Цена': item.unit_price,
-            'Сумма': item.total_price || 0
+            'A': counter++,
+            'B': item.code || '',
+            'C': item.work_name,
+            'D': item.unit,
+            'E': item.quantity,
+            'F': item.unit_price,
+            'G': item.coefficient !== 1 ? item.coefficient : '',
+            'H': total
           });
-        });
+        }
         
-        excelData.push({});
+        excelData.push({ 'A': '', 'B': '', 'C': '', 'D': '', 'E': '', 'F': '', 'G': '', 'H': '' });
         excelData.push({
-          '№ п/п': '',
-          'Шифр': '',
-          'Наименование работ': 'ИТОГО:',
-          'Кол-во': '',
-          'Ед.': '',
-          'Коэф.': '',
-          'Цена': '',
-          'Сумма': grandTotal
+          'A': '',
+          'B': '',
+          'C': 'ИТОГО:',
+          'D': '',
+          'E': '',
+          'F': '',
+          'G': '',
+          'H': grandTotal
         });
         
         const ws = XLSX.utils.json_to_sheet(excelData, { skipHeader: true });
         const wb = XLSX.utils.book_new();
         XLSX.utils.book_append_sheet(wb, ws, 'КС-2');
         
+        ws['!cols'] = [
+          { wch: 8 }, { wch: 15 }, { wch: 50 }, { wch: 10 }, { wch: 12 }, { wch: 15 }, { wch: 8 }, { wch: 18 }
+        ];
+        
         const buffer = XLSX.write(wb, { type: 'buffer', bookType: 'xlsx' });
         
-        const fileName = `КС-2_${project?.name || 'project'}_${req.params.projectId}.xlsx`;
+        const fileName = `КС-2_${project?.name?.replace(/[<>:"/\\|?*]/g, '_') || 'project'}_${req.params.projectId}.xlsx`;
         res.setHeader('Content-Type', 'application/vnd.openxmlformats-officedocument.spreadsheetml.sheet');
         res.setHeader('Content-Disposition', `attachment; filename*=UTF-8''${encodeURIComponent(fileName)}`);
         res.send(buffer);
@@ -444,24 +763,86 @@ app.get('/api/projects/:projectId/export', (req, res) => {
   });
 });
 
-// Тестовые данные
+// ============ Тестовые данные ============
+
 app.post('/api/seed', (req, res) => {
   db.run(
-    `INSERT INTO projects (name, client, object_address) VALUES (?, ?, ?)`,
-    ['Тестовый проект', 'ООО "СтройИнвест"', 'г. Москва, ул. Строителей, 15'],
+    `INSERT INTO projects (name, client, object_address, contract_number) VALUES (?, ?, ?, ?)`,
+    ['Тестовый проект', 'ООО "СтройИнвест"', 'г. Москва, ул. Строителей, 15', 'Д-2024-001'],
     function(err) {
       if (err) {
         res.json({ success: false, message: err.message });
         return;
       }
-      res.json({ success: true, message: 'Тестовый проект создан', projectId: this.lastID });
+      
+      const projectId = this.lastID;
+      
+      // Добавляем тестовое помещение
+      db.run(
+        'INSERT INTO rooms (project_id, name) VALUES (?, ?)',
+        [projectId, 'Комната 1'],
+        function(err) {
+          if (err) {
+            res.json({ success: false, message: err.message });
+            return;
+          }
+          
+          const roomId = this.lastID;
+          
+          // Добавляем тестовые замеры
+          const testMeasurements = [
+            { category: 'Пол', material: 'Ламинат', area: 25.5 },
+            { category: 'Стены', material: 'Штукатурка', area: 45.0 },
+            { category: 'Потолок', material: 'Натяжной', area: 25.5 }
+          ];
+          
+          const stmt = db.prepare(
+            'INSERT INTO measurements (room_id, category, material, area) VALUES (?, ?, ?, ?)'
+          );
+          
+          for (const m of testMeasurements) {
+            stmt.run([roomId, m.category, m.material, m.area]);
+          }
+          
+          stmt.finalize();
+          
+          res.json({ 
+            success: true, 
+            message: 'Тестовый проект создан с помещением и замерами', 
+            projectId: projectId,
+            roomId: roomId
+          });
+        }
+      );
     }
   );
 });
 
+// ============ Запуск сервера ============
 app.listen(PORT, () => {
-  console.log(`✅ Сервер запущен на http://localhost:${PORT}`);
-  console.log(`📱 API: http://localhost:${PORT}/api`);
-  console.log(`💾 База: estimates.db`);
-  console.log(`📁 Парсер: estimate-parser.js`);
+  console.log('\n' + '='.repeat(50));
+  console.log(`✅ СЕРВЕР УСПЕШНО ЗАПУЩЕН`);
+  console.log('='.repeat(50));
+  console.log(`🌐 Адрес: http://localhost:${PORT}`);
+  console.log(`📡 API: http://localhost:${PORT}/api`);
+  console.log(`💾 База данных: estimates.db`);
+  console.log('='.repeat(50));
+  console.log('\n📋 Доступные эндпоинты:');
+  console.log('   GET    /api/projects                     - список проектов');
+  console.log('   GET    /api/projects/:id                 - проект по ID');
+  console.log('   POST   /api/projects                     - создать проект');
+  console.log('   DELETE /api/projects/:id                 - удалить проект');
+  console.log('   POST   /api/projects/:projectId/rooms    - создать помещение');
+  console.log('   DELETE /api/rooms/:roomId                - удалить помещение');
+  console.log('   POST   /api/rooms/:roomId/measurements/:category - добавить замер');
+  console.log('   DELETE /api/rooms/:roomId/measurements/:category/:measurementId - удалить замер');
+  console.log('   GET    /api/projects/:projectId/ks2      - позиции сметы');
+  console.log('   POST   /api/ks2-items                    - добавить позицию');
+  console.log('   PUT    /api/ks2-items/:id                - обновить позицию');
+  console.log('   DELETE /api/ks2-items/:id                - удалить позицию');
+  console.log('   POST   /api/estimate/preview             - предпросмотр Excel');
+  console.log('   POST   /api/estimate/import              - импорт из Excel');
+  console.log('   GET    /api/projects/:id/export          - экспорт в Excel');
+  console.log('   POST   /api/seed                         - тестовые данные');
+  console.log('='.repeat(50) + '\n');
 });

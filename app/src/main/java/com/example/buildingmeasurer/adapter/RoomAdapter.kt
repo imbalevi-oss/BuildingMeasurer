@@ -10,7 +10,7 @@ import com.example.buildingmeasurer.data.RoomDto
 
 class RoomAdapter(
     private var rooms: List<RoomDto>,
-    private val onRoomClick: (Int) -> Unit,
+    private val onRoomClick: (Int, String) -> Unit,
     private val onRoomLongClick: (Int) -> Unit
 ) : RecyclerView.Adapter<RoomAdapter.RoomViewHolder>() {
 
@@ -26,20 +26,22 @@ class RoomAdapter(
     }
 
     override fun onBindViewHolder(holder: RoomViewHolder, position: Int) {
-        val room = rooms[position]
+        if (rooms.isEmpty() || position >= rooms.size) return
 
-        holder.textRoomName.text = room.name
+        val room = rooms[position] ?: return
+
+        holder.textRoomName.text = room.name ?: "Без названия"
 
         // Считаем общую площадь
         var totalArea = 0.0
-        room.measurements.values.forEach { measurements ->
+        room.measurements?.values?.forEach { measurements ->
             totalArea += measurements.sumOf { it.area }
         }
 
         holder.textTotalArea.text = "Общая площадь: ${String.format("%.1f", totalArea)} м²"
 
         holder.itemView.setOnClickListener {
-            onRoomClick(room.id)
+            onRoomClick(room.id, room.name ?: "Помещение")
         }
 
         holder.itemView.setOnLongClickListener {
@@ -48,10 +50,10 @@ class RoomAdapter(
         }
     }
 
-    override fun getItemCount() = rooms.size
+    override fun getItemCount(): Int = rooms.size
 
     fun updateRooms(newRooms: List<RoomDto>) {
-        rooms = newRooms
+        rooms = newRooms ?: emptyList()
         notifyDataSetChanged()
     }
 }

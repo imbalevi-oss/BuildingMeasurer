@@ -21,6 +21,10 @@ interface ApiService {
         @Path("projectId") projectId: Int,
         @Body request: CreateRoomRequest
     ): Response<ApiResponse<RoomDto>>
+    @GET("api/projects/{projectId}/ks2")
+    suspend fun getKs2Items(@Path("projectId") projectId: Int): Response<ApiResponse<Ks2Response>>
+    @DELETE("api/rooms/{roomId}")
+    suspend fun deleteRoom(@Path("roomId") roomId: Int): Response<ApiResponse<Any>>
 
     @POST("api/rooms/{roomId}/measurements/{category}")
     suspend fun addMeasurement(

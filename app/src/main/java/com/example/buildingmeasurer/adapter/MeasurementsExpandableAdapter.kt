@@ -22,14 +22,16 @@ class MeasurementsExpandableAdapter(
 
     override fun getChildrenCount(groupPosition: Int): Int {
         val category = categories[groupPosition]
-        return room.measurements[category]?.size ?: 0
+        val measurements = room.measurements ?: emptyMap()
+        return measurements[category]?.size ?: 0
     }
 
     override fun getGroup(groupPosition: Int): String = categories[groupPosition]
 
     override fun getChild(groupPosition: Int, childPosition: Int): Any {
         val category = categories[groupPosition]
-        return room.measurements[category]?.get(childPosition) ?: ""
+        val measurements = room.measurements ?: emptyMap()
+        return measurements[category]?.get(childPosition) ?: ""
     }
 
     override fun getGroupId(groupPosition: Int): Long = groupPosition.toLong()
@@ -48,8 +50,9 @@ class MeasurementsExpandableAdapter(
             .inflate(R.layout.item_category_group, parent, false)
 
         val category = categories[groupPosition]
-        val measurements = room.measurements[category] ?: emptyList()
-        val totalArea = measurements.sumOf { it.area }
+        val measurements = room.measurements ?: emptyMap()
+        val categoryMeasurements = measurements[category] ?: emptyList()
+        val totalArea = categoryMeasurements.sumOf { it.area }
 
         val imageIcon = view.findViewById<ImageView>(R.id.imageCategoryIcon)
         val textName = view.findViewById<TextView>(R.id.textCategoryName)
@@ -69,7 +72,7 @@ class MeasurementsExpandableAdapter(
         imageIcon.setImageResource(iconRes)
 
         textName.text = category
-        textArea.text = if (measurements.isNotEmpty()) {
+        textArea.text = if (categoryMeasurements.isNotEmpty()) {
             "${String.format("%.1f", totalArea)} м²"
         } else {
             ""
@@ -93,7 +96,8 @@ class MeasurementsExpandableAdapter(
             .inflate(R.layout.item_measurement_child, parent, false)
 
         val category = categories[groupPosition]
-        val measurement = room.measurements[category]?.get(childPosition)
+        val measurements = room.measurements ?: emptyMap()
+        val measurement = measurements[category]?.get(childPosition)
 
         val textInfo = view.findViewById<TextView>(R.id.textMeasurementInfo)
         val textArea = view.findViewById<TextView>(R.id.textMeasurementArea)
@@ -101,6 +105,11 @@ class MeasurementsExpandableAdapter(
         if (measurement != null) {
             textInfo.text = measurement.material
             textArea.text = "${measurement.area} м²"
+
+            // Добавляем обработку долгого нажатия для удаления
+            view.setOnClickListener {
+                onDeleteMeasurement(category, measurement.id)
+            }
         }
 
         return view

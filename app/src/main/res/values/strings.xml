@@ -1,35 +1,26 @@
 <resources>
     <string name="app_name">Строительный замерщик</string>
-
-    <!-- Главный экран -->
-    <string name="projects_title">Мои проекты</string>
-    <string name="add_project">Добавить проект</string>
-    <string name="project_name_hint">Название проекта</string>
-    <string name="no_projects">Нет проектов</string>
-    <string name="rooms_count">Помещений: %d</string>
-    <string name="cancel">Отмена</string>
-    <string name="create">Создать</string>
-    <string name="delete">Удалить</string>
-    <string name="confirm_delete">Вы уверены, что хотите удалить?</string>
-
-    <!-- Экран помещений -->
+    <string name="projects_title">Проекты</string>
     <string name="rooms_title">Помещения</string>
+    <string name="measurements_title">Замеры</string>
+    <string name="add_project">Добавить проект</string>
     <string name="add_room">Добавить помещение</string>
-    <string name="room_name_hint">Название помещения</string>
-    <string name="no_rooms">Нет помещений</string>
-
-    <!-- Экран замеров -->
-    <string name="measurements_title">%1$s - %2$s</string>
     <string name="add_measurement">Добавить замер</string>
+    <string name="no_projects">Нет проектов\nНажмите + чтобы создать</string>
+    <string name="no_rooms">Нет помещений\nНажмите + чтобы добавить</string>
+    <string name="create">Создать</string>
+    <string name="cancel">Отмена</string>
+    <string name="delete">Удалить</string>
+    <string name="delete_measurement">Удалить замер</string>
+    <string name="confirm_delete">Удалить проект? Все данные будут потеряны!</string>
+    <string name="rooms_count">Помещений: %d</string>
+    <string name="total_area">Общая площадь: %.1f м²</string>
     <string name="material_hint">Материал</string>
     <string name="area_hint">Площадь (м²)</string>
-    <string name="total_area">Итоговая площадь: %s м²</string>
-    <string name="no_measurements">Нет замеров</string>
-    <string name="measurement_format">%1$s: %2$s м²</string>
-    <string name="delete_measurement">Удалить замер</string>
-    <string name="delete_measurement_confirm">Удалить замер "%s"?</string>
+    <string name="project_name_hint">Название проекта</string>
+    <string name="room_name_hint">Название помещения</string>
 
-    <!-- Категории -->
+    <!-- Недостающие строки для категорий -->
     <string name="category_floor">Пол</string>
     <string name="category_ceiling">Потолок</string>
     <string name="category_walls">Стены</string>

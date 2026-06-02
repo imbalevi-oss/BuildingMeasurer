@@ -17,6 +17,7 @@ class ProjectAdapter(
     class ProjectViewHolder(itemView: View) : RecyclerView.ViewHolder(itemView) {
         val textProjectName: TextView = itemView.findViewById(R.id.textProjectName)
         val textRoomsCount: TextView = itemView.findViewById(R.id.textRoomsCount)
+        val textTotalArea: TextView = itemView.findViewById(R.id.textTotalArea)
     }
 
     override fun onCreateViewHolder(parent: ViewGroup, viewType: Int): ProjectViewHolder {
@@ -26,12 +27,27 @@ class ProjectAdapter(
     }
 
     override fun onBindViewHolder(holder: ProjectViewHolder, position: Int) {
+        // Безопасная проверка
+        if (projects.isEmpty() || position >= projects.size) return
+
         val project = projects[position]
-        holder.textProjectName.text = project.name
+        if (project == null) return
+
+        holder.textProjectName.text = project.name ?: "Без названия"
+
+        val roomsCount = project.rooms?.size ?: 0
         holder.textRoomsCount.text = holder.itemView.context.getString(
-            R.string.rooms_count,
-            project.rooms.size
+            R.string.rooms_count, roomsCount
         )
+
+        // Подсчет общей площади
+        var totalArea = 0.0
+        project.rooms?.forEach { room ->
+            room.measurements?.values?.forEach { measurements ->
+                totalArea += measurements.sumOf { it.area }
+            }
+        }
+        holder.textTotalArea.text = String.format("Общая площадь: %.1f м²", totalArea)
 
         holder.itemView.setOnClickListener {
             onProjectClick(project.id)
@@ -43,10 +59,10 @@ class ProjectAdapter(
         }
     }
 
-    override fun getItemCount() = projects.size
+    override fun getItemCount(): Int = projects?.size ?: 0
 
     fun updateProjects(newProjects: List<ProjectDto>) {
-        projects = newProjects
+        projects = newProjects ?: emptyList()
         notifyDataSetChanged()
     }
 }
